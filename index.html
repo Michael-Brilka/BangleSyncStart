@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <title>Bangle.js Sync</title>
+    <style>
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #f0f0f0; margin: 0; }
+        .container { background: white; padding: 2rem; border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; }
+        button { padding: 15px 25px; font-size: 16px; cursor: pointer; border-radius: 8px; border: none; background: #28a745; color: white; transition: background 0.3s; }
+        input { width: 165px; padding: 15px 25px; font-size: 14px; cursor: pointer; border-radius: 8px; border: none; background: #88a7A5; color: white; transition: background 0.3s; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        #status { margin-top: 20px; font-weight: bold; color: #333; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Bangle.js Sync Control</h1>
+		<input id="numberWatches">
+        <button id="btnConnect">1. Connect Watches</button>
+        <button id="btnStart" disabled>2. Start</button>
+        <button id="btnDisconnect" disabled>3. Disconnect</button>
+        <div id="status">Ready...</div>
+    </div>
+
+    <script>
+		
+		function preventInvalidNumberInput(event) {
+			const allowedKeys = [
+			'Backspace', 'ArrowLeft', 'ArrowRight', 'Delete', 'Tab', 'Enter', 'Home', 'End',
+			];
+
+			// only allow numbers
+			if (
+			(event.key >= '0' && event.key <= '9') ||
+			allowedKeys.includes(event.key)
+			) {
+			return; 
+			}
+
+			event.preventDefault();
+		}
+	
+		const numberWatchesInput = document.getElementById('numberWatches');
+		numberWatchesInput.placeholder = "Number watches";
+		numberWatchesInput.type = 'number';
+		
+		numberWatchesInput.addEventListener('keydown',preventInvalidNumberInput);
+		numberWatchesInput.maxLength = 255;
+		//numberWatchesInput.style.width = "150px"
+	
+        let connectedWatches = [];
+        const UART_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+        const UART_TX_CHAR = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+
+        const btnConnect = document.getElementById('btnConnect');
+        const btnStart = document.getElementById('btnStart');
+        const btnDisconnect = document.getElementById('btnDisconnect');
+        const status = document.getElementById('status');
+
+        //connect to a single watch
+        async function getWatchConnection() {
+            const device = await navigator.bluetooth.requestDevice({
+                filters: [{ namePrefix: 'Bangle.js' }],
+                optionalServices: [UART_SERVICE]
+            });
+            const server = await device.gatt.connect();
+            const service = await server.getPrimaryService(UART_SERVICE);
+            return await service.getCharacteristic(UART_TX_CHAR);
+        }
+
+        btnConnect.addEventListener('click', async () => {
+			if(Number(numberWatchesInput.value)>0){
+				try {
+					numberWatchesInput.disabled = true;
+					var watches = 0;
+					const numberWatches = Number(numberWatchesInput.value);
+					status.innerText = "Please select watch 1...";
+					
+					while(watches < numberWatches){
+						var watch = await getWatchConnection();
+						connectedWatches.push(watch);
+						watches += 1;
+						status.innerText = "Please select watch"+(watches+1)+" ...";
+					}
+
+					status.innerText = "All watches connected!";
+					btnStart.disabled = false;
+					btnConnect.disabled = true;
+				} catch (error) {
+					console.error(error);
+					status.innerText = "Error: " + error.message;
+				}
+			}
+			else{
+				status.innerText = "Please define how many watches to connect";
+			}
+        });
+		
+		function notifyAll(toSend){
+			for(var i = 0; i< connectedWatches.length; i++){
+				connectedWatches[i].writeValue(toSend);
+			}
+		}
+
+        btnStart.addEventListener('click', async () => {
+            
+            status.innerText = "send signal...";
+			startTime = Date.now()/1000;
+            const cmd = new TextEncoder().encode(startTime);
+
+            try {
+                // send command near simultaneous
+                await Promise.all([
+					notifyAll(cmd)
+				]);
+                status.innerText = "Start!";
+            } catch (error) {
+                status.innerText = "Error while sending: " + error.message;
+            }
+			
+                btnDisconnect.disabled = false;
+                btnStart.disabled = true;
+        });
+		
+		
+		btnDisconnect.addEventListener('click', async () => {
+			for(var i = 0; i<connectedWatches.length; i++){
+				connectedWatches[i].service.device.gatt.disconnect();
+			}
+			connectedWatches = [];
+			numberWatchesInput.disabled = false;
+			btnStart.disabled = true;
+			btnConnect.disabled = false;
+			btnDisconnect.disabled = true;
+			status.innerText = "Bereit...";
+			
+		});
+    </script>
+</body>
+</html>
